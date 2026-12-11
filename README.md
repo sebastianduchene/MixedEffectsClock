@@ -74,7 +74,7 @@ standard up-and-down operators meaningful.
 
 ## Time-dependent rates
 
-![The time-dependent rate effect. Left: a dated tree with each branch coloured and thickened by its rate, blue for slow and deep, orange for fast and recent. Right: branch rate against branch age on log-log axes. The loop first steepens beta_t from 0 to -0.621, and the line pivots about t_ref so that clock.rate keeps meaning the rate of a branch of that age; it then raises the TDRmix threshold from 0 to 400 years, and the young end of the curve lifts into a plateau because no decay applies below the threshold.](docs/time_dependent_rates.gif)
+![The time-dependent rate effect. Left: a dated tree with each branch coloured and thickened by its rate, blue for slow and deep, orange for fast and recent. Right: branch rate against branch age on log-log axes, with age running to the left so that both panels agree on which way time goes. The loop first steepens beta_t from 0 to -0.621, and the line pivots about t_ref so that clock.rate keeps meaning the rate of a branch of that age; it then raises the TDRmix threshold from 0 to 400 years, and the young end of the curve lifts into a plateau because no decay applies below the threshold.](docs/time_dependent_rates.gif)
 
 Lemey et al. (2026) add time-dependence to exactly this equation, as one more fixed effect
 whose covariate is the **age of the branch** rather than a 0/1 clade indicator. Rates
@@ -83,7 +83,15 @@ this models that directly, as a power law on branch age.
 
 In the figure, the left panel is a dated tree with every branch coloured and thickened by
 its rate, and the right panel is the relationship those rates come from — a straight line
-on log-log axes, whose slope is `beta_t`. The loop shows the two things the model does.
+on log-log axes, whose slope is `beta_t`. **Age runs to the left in both panels**, so the
+deep blue branches at the left of the tree are the low-rate left end of the curve and the
+orange tips at the right are its high end. That reverses the usual direction of a log-age
+axis, deliberately: the two panels sit side by side and the eye reads across them, so they
+have to agree on which way time goes. They cannot agree on *scale* — a dated tree is
+linear in time and the right panel is logarithmic in age — but direction is the part that
+misleads if it disagrees.
+
+The loop shows the two things the model does.
 **First** `beta_t` steepens from 0 to -0.621: the line *pivots about `t_ref`*, deep
 branches slow down and recent ones speed up, and the tree recolours from end to end.
 **Then** the threshold rises: the young end of the line lifts into a plateau, and the

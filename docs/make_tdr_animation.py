@@ -221,8 +221,15 @@ axT.set_xlim(0, 1); axT.set_ylim(0, 1)
 
 # --- rate-vs-age panel --------------------------------------------------------
 def RX(age):
+    """Age to panel x. REVERSED: age increases to the LEFT, as in the tree.
+
+    The two panels sit side by side and the eye reads across them, so they must
+    agree on which way time runs. They cannot agree on scale -- a dated tree is
+    linear in time and this panel is logarithmic in age -- but direction is the
+    part that misleads if it disagrees.
+    """
     la = np.log(max(age, AGE_LO))
-    return 0.115 + (la - np.log(AGE_LO)) / (np.log(AGE_HI) - np.log(AGE_LO)) * 0.86
+    return 0.975 - (la - np.log(AGE_LO)) / (np.log(AGE_HI) - np.log(AGE_LO)) * 0.86
 def RY(rate):
     return 0.14 + float(np.clip(NORM(np.log(rate)), 0, 1)) * 0.76
 
@@ -231,16 +238,16 @@ for age in (10, 100, 1000, 10000):
     axR.plot([x, x], [0.11, 0.93], color=LINE, lw=0.8, ls=(0, (2, 3)), zorder=1)
     lab = {10: "10 yr", 100: "100 yr", 1000: "1 kyr", 10000: "10 kyr"}[age]
     axR.text(x, 0.065, lab, ha="center", va="center", fontsize=8, color=MUT)
-axR.text(0.55, 0.012, "branch midpoint age  (log scale)", ha="center", va="center",
-         fontsize=8.5, color=MUT)
-axR.text(0.014, 0.52, "branch rate", ha="center", va="center", fontsize=8.5,
+axR.text(0.55, 0.012, "branch midpoint age  (log scale, older to the left as in the tree)",
+         ha="center", va="center", fontsize=8.5, color=MUT)
+axR.text(0.013, 0.52, "branch rate", ha="center", va="center", fontsize=8.5,
          color=MUT, rotation=90)
 # a real scale, so "rate" is a quantity and the ~30-fold span is legible
 for r, lab in ((3e-6, "3e-6"), (1e-5, "1e-5"), (3e-5, "3e-5"), (1e-4, "1e-4")):
     if lRATE_LO <= np.log(r) <= lRATE_HI:
         y = RY(r)
-        axR.plot([0.085, 0.10], [y, y], color=LINE, lw=1.0, zorder=1)
-        axR.text(0.082, y, lab, ha="right", va="center", fontsize=7.5, color=MUT)
+        axR.plot([0.090, 0.105], [y, y], color=LINE, lw=1.0, zorder=1)
+        axR.text(0.087, y, lab, ha="right", va="center", fontsize=7.5, color=MUT)
 
 # the pivot: clock.rate at t_ref, fixed however beta_t moves
 axR.plot([RX(T_REF)] * 2, [0.11, 0.93], color=TIME, lw=1.1, ls=(0, (2, 3)),
@@ -249,7 +256,7 @@ axR.text(RX(T_REF), 0.965, r"$t_{\mathrm{ref}}$", ha="center", va="center",
          fontsize=8.5, color=TIME)
 axR.plot([RX(T_REF)], [RY(CLOCK_RATE)], "o", ms=7, mfc=PANEL, mec=TIME,
          mew=1.6, zorder=6)
-axR.text(RX(T_REF) + 0.018, RY(CLOCK_RATE) + 0.055, "clock.rate", ha="left",
+axR.text(RX(T_REF) - 0.018, RY(CLOCK_RATE) + 0.058, "clock.rate", ha="right",
          va="center", fontsize=8.5, color=TIME)
 
 AGE_GRID = np.exp(np.linspace(np.log(AGE_LO), np.log(AGE_HI), 220))
@@ -262,7 +269,8 @@ dots = axR.scatter(np.zeros(NE), np.zeros(NE), s=30, c=np.zeros(NE), cmap=RAMP,
 thr_band = axR.axvspan(RX(AGE_LO), RX(AGE_LO), color=TIME, alpha=0.085,
                        lw=0, zorder=1)
 
-def set_band(x0, x1):
+def set_band(xa, xb):
+    x0, x1 = (xa, xb) if xa <= xb else (xb, xa)
     thr_band.set_x(x0)
     thr_band.set_width(max(x1 - x0, 0.0))
 thr_label = axR.text(0, 0.885, "", ha="center", va="center", fontsize=8.5,
