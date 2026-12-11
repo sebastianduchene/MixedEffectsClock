@@ -4,8 +4,9 @@ A BEAST 2 package implementing the mixed-effects molecular clock of Bletsa et al
 so that it can be run together with the Mascot structured coalescent and the targeted tree
 operators.
 
-Version 0.0.1. Working and validated against known truth; not yet used for a published
-analysis. See [Status](#status) for exactly what has and has not been tested.
+Version 0.3.0. Working and validated against known truth, and for the time-dependent
+rate effect against BEAST X's own implementation; not yet used for a published analysis.
+See [Status](#status) for exactly what has and has not been tested.
 
 ## What the clock does
 
@@ -73,9 +74,30 @@ standard up-and-down operators meaningful.
 
 ## Time-dependent rates
 
+![The time-dependent rate effect. Left: a dated tree with each branch coloured and thickened by its rate, blue for slow and deep, orange for fast and recent. Right: branch rate against branch age on log-log axes. The loop first steepens beta_t from 0 to -0.621, and the line pivots about t_ref so that clock.rate keeps meaning the rate of a branch of that age; it then raises the TDRmix threshold from 0 to 400 years, and the young end of the curve lifts into a plateau because no decay applies below the threshold.](docs/time_dependent_rates.gif)
+
 Lemey et al. (2026) add time-dependence to exactly this equation, as one more fixed effect
-whose covariate is the **time at the midpoint of the branch** rather than a 0/1 clade
-indicator. Set `timeEffect="true"` and the model gains a final column:
+whose covariate is the **age of the branch** rather than a 0/1 clade indicator. Rates
+estimated over short timescales come out far higher than rates estimated over deep ones;
+this models that directly, as a power law on branch age.
+
+In the figure, the left panel is a dated tree with every branch coloured and thickened by
+its rate, and the right panel is the relationship those rates come from — a straight line
+on log-log axes, whose slope is `beta_t`. The loop shows the two things the model does.
+**First** `beta_t` steepens from 0 to -0.621: the line *pivots about `t_ref`*, deep
+branches slow down and recent ones speed up, and the tree recolours from end to end.
+**Then** the threshold rises: the young end of the line lifts into a plateau, and the
+recent branches that had been running fastest drop back to the background rate.
+
+Regenerable with `python3 docs/make_tdr_animation.py`. One detail it is built to show
+rather than hide: the dots are each branch's *actual* rate, computed through the
+branch-length average of `max(age, threshold)`, while the solid line is the same model
+for a vanishingly short branch. Near the threshold the two part company, because a branch
+that straddles it is part-decayed and part-flat. That gap is exactly the difference
+between this model and flooring the midpoint — see [the threshold](#the-tdrmix-threshold)
+below.
+
+Set `timeEffect="true"` and the model gains a final column:
 
     log r_i  =  beta_0  +  sum_k X_ik beta_k  +  beta_t * log(t_i / t_ref)  +  eps_i
 
@@ -83,10 +105,18 @@ which in real space is a power law on branch midpoint age:
 
     r_i  =  clock.rate * (t_i / t_ref)^beta_t * exp(eps_i)
 
-`beta_t` is a decay exponent and is normally **negative**: older branches are slower. The
-time column is always the **last** entry of `coefficient`, so a model with two clades plus
-a time effect needs `dimension="3"`. Clades are optional here: with none, the decay is the
-only fixed effect.
+`beta_t` is a decay exponent and is normally **negative**: older branches are slower. A
+branch of age exactly `t_ref` has rate `clock.rate` whatever `beta_t` is — that is the
+pivot in the figure, and it is why the existing clock-rate prior survives switching the
+effect on. The time column is always the **last** entry of `coefficient`, so a model with
+two clades plus a time effect needs `dimension="3"`. Clades are optional here: with none,
+the decay is the only fixed effect.
+
+For orientation, the published value: Lemey et al. put an informative
+`Normal(-0.621, 0.035)` on `beta_t`, taken from Membrebe et al. (2019) lentiviruses. Over
+the three orders of magnitude of branch age in the figure — 26 years to 24,000 — that is a
+**70-fold** spread in rate between its shallowest and deepest branch, which is why this is
+not a detail the relaxed clock's `eps_i` can be left to absorb.
 
 | Input | Meaning |
 | --- | --- |
