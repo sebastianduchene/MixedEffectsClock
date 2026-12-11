@@ -97,6 +97,11 @@ branches slow down and recent ones speed up, and the tree recolours from end to 
 **Then** the threshold rises: the young end of the line lifts into a plateau, and the
 recent branches that had been running fastest drop back to the background rate.
 
+**[docs/TIME_DEPENDENT_RATES.md](docs/TIME_DEPENDENT_RATES.md) is the reference for this
+model**: the mathematics, a four-panel static figure, every input in a table, how to
+choose `referenceTime`, and what has and has not been validated. The rest of this section
+is the summary.
+
 Regenerable with `python3 docs/make_tdr_animation.py`. One detail it is built to show
 rather than hide: the dots are each branch's *actual* rate, computed through the
 branch-length average of `max(age, threshold)`, while the solid line is the same model

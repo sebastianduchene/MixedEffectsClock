@@ -238,3 +238,8 @@ The surrounding files are not Java: `examples/` holds small XMLs and two generat
 build design checks from the real data, `validation/` holds an independent rate checker
 written with dendropy and an R script that draws the trees coloured by design column, and
 `../lepromatosis/MIXED_EFFECTS_BEAST2_PLAN.md` is the specification and validation plan.
+
+---
+
+For the time-dependent rate model itself — the mathematics, the threshold, how to choose
+`referenceTime` — see [docs/TIME_DEPENDENT_RATES.md](docs/TIME_DEPENDENT_RATES.md).
