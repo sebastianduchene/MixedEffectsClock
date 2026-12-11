@@ -57,9 +57,12 @@ public class RateAndCacheTest extends ClockTestBase {
                      m.getRateForBranch(branchAbove(tree, "t3")), EPS);
         assertEquals("fold 10, on the stem alone", 1.0E-2,
                      m.getRateForBranch(branchAbove(tree, "t5,t6")), EPS);
-        // background: the stem of B is excluded, and t5/t6 are inside an excluded clade
+        // the stem of B is excluded, so its own branch is background
         assertEquals(1.0E-3, m.getRateForBranch(branchAbove(tree, "t3,t4")), EPS);
-        assertEquals(1.0E-3, m.getRateForBranch(branchAbove(tree, "t5")), EPS);
+        // t5 is a terminal branch of C, but includeTerminal defaults to !excludeClade,
+        // so C contributes its stem alone and t5 stays background
+        assertEquals("excludeClade leaves the terminals unpainted by default", 1.0E-3,
+                     m.getRateForBranch(branchAbove(tree, "t5")), EPS);
         assertEquals("the root carries no branch", 1.0,
                      m.getRateForBranch(tree.getRoot()), EPS);
     }

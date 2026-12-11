@@ -43,10 +43,22 @@ public class ClockTestBase {
         return t;
     }
 
+    /** includeTerminal is left at its default, true. */
     static CladeDesign clade(String id, int category, boolean stem, boolean excl, String... taxa) {
         CladeDesign c = new CladeDesign();
         c.initByName("taxonset", taxonSet(taxa), "category", category,
                      "includeStem", stem, "excludeClade", excl);
+        c.setID(id);
+        return c;
+    }
+
+    /** All three branch-selection flags explicit: stem / internal / terminal. */
+    static CladeDesign clade(String id, int category, boolean stem, boolean excl,
+                             boolean terminal, String... taxa) {
+        CladeDesign c = new CladeDesign();
+        c.initByName("taxonset", taxonSet(taxa), "category", category,
+                     "includeStem", stem, "excludeClade", excl,
+                     "includeTerminal", terminal);
         c.setID(id);
         return c;
     }

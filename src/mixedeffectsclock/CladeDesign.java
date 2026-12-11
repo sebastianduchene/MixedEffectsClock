@@ -19,7 +19,12 @@ public class CladeDesign extends BEASTObject {
             "also assign the branch subtending the clade's MRCA (default false)", false);
 
     final public Input<Boolean> includeTerminalInput = new Input<>("includeTerminal",
-            "assign the terminal (tip) branches inside the clade (default true)", true);
+            "assign the terminal (tip) branches inside the clade. Left unset it defaults "
+          + "to the OPPOSITE of excludeClade: a plain clade paints its tips, and "
+          + "excludeClade=\"true\" paints the stem alone, which is what it meant before "
+          + "the flag existed. Set it explicitly to get the third combination, "
+          + "excludeClade=\"true\" with includeTerminal=\"true\", which paints the tips "
+          + "of a group without the internal branches connecting them.");
 
     final public Input<Boolean> excludeCladeInput = new Input<>("excludeClade",
             "exclude the internal (non-terminal) branches inside the clade (default false)",
@@ -28,12 +33,23 @@ public class CladeDesign extends BEASTObject {
     final public Input<Integer> categoryInput = new Input<>("category",
             "index of the coefficient this clade loads on, counting from 0", 0);
 
+    /** includeTerminal after the !excludeClade default has been applied. */
+    private boolean includeTerminal;
+
     @Override
     public void initAndValidate() {
         if (categoryInput.get() < 0) {
             throw new IllegalArgumentException(getID() + ": category must be >= 0");
         }
-        if (excludeCladeInput.get() && !includeStemInput.get() && !includeTerminalInput.get()) {
+        // The default is !excludeClade rather than a constant, so that excludeClade
+        // keeps the meaning it had before includeTerminal existed: the stem alone.
+        // A constant true silently repainted the tip branches of every
+        // excludeClade="true" clade when the flag was introduced.
+        includeTerminal = includeTerminalInput.get() != null
+                ? includeTerminalInput.get()
+                : !excludeCladeInput.get();
+
+        if (excludeCladeInput.get() && !includeStemInput.get() && !includeTerminal) {
             throw new IllegalArgumentException(getID()
                     + ": excludeClade=\"true\" with includeStem=\"false\" and "
                     + "includeTerminal=\"false\" assigns no branches at all");
@@ -42,7 +58,7 @@ public class CladeDesign extends BEASTObject {
 
     public int getCategory()        { return categoryInput.get(); }
     public boolean includeStem()    { return includeStemInput.get(); }
-    public boolean includeTerminal(){ return includeTerminalInput.get(); }
+    public boolean includeTerminal(){ return includeTerminal; }
     public boolean excludeClade()   { return excludeCladeInput.get(); }
     public TaxonSet getTaxonSet()   { return taxonsetInput.get(); }
 }

@@ -187,13 +187,28 @@ class ShippedTemplate(unittest.TestCase):
         specs = [o.get("spec") for o in self.root.findall(".//operator")]
         self.assertIn("orc.consoperators.UcldScalerOperator", specs)
 
-    def test_the_coefficients_get_a_random_walk_not_a_scaler(self):
-        """They are log scale and cross zero, so a scale operator cannot move them past it."""
-        ops = [o.get("spec") for o in self.root.findall(".//operator")
-               if o.get("parameter") == "@coefficient"]
+    def test_the_coefficients_are_not_moved_by_a_scale_operator(self):
+        """They are log scale and cross zero, so a scale operator cannot move them past it.
+
+        Two shapes are acceptable, and both appear in the shipped XMLs: a random walk
+        naming the parameter directly, and AVMN, which reaches it through a
+        <transformations><f idref="coefficient"/> child instead (8772648). The
+        invariant is that something moves them and it is never a scaler.
+        """
+        direct = [o for o in self.root.findall(".//operator")
+                  if o.get("parameter") == "@coefficient"]
+        via_transform = [o for o in self.root.findall(".//operator")
+                         if any(f.get("idref") == "coefficient"
+                                for f in o.findall(".//f"))]
+        ops = direct + via_transform
         self.assertTrue(ops, "nothing operates on @coefficient")
-        for spec in ops:
-            self.assertIn("RandomWalk", spec)
+        for o in ops:
+            spec = o.get("spec") or ""
+            self.assertNotIn("ScaleOperator", spec,
+                             "a scale operator cannot move a coefficient past zero")
+            self.assertTrue(
+                "RandomWalk" in spec or "AdaptableVarianceMultivariateNormal" in spec,
+                "unexpected operator on @coefficient: %s" % spec)
 
     def test_the_feast_conversion_never_caches(self):
         el = re.search(r'<log[^>]*ExpCalculator[^>]*>', self.xml).group(0)
