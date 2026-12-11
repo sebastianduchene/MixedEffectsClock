@@ -6,6 +6,7 @@ import beast.base.core.BEASTObject;
 import beast.base.core.Description;
 import beast.base.core.Input;
 import beast.base.core.Loggable;
+import beast.base.evolution.tree.Node;
 import java.util.List;
 
 /**
@@ -33,13 +34,17 @@ public class DesignLogger extends BEASTObject implements Loggable {
     private MixedEffectsClockModel clock;
     private int columns;
     private boolean validate;
+    private boolean timeEffect;
     private List<CladeDesign> clades;
 
     @Override
     public void initAndValidate() {
         clock = clockInput.get();
-        columns = clock.getNumberOfColumns();
+        // The cached design holds the CLADE columns only; the time column is continuous
+        // and computed from the node heights, so it is reported separately below.
+        columns = clock.getNumberOfCladeColumns();
         validate = validateInput.get();
+        timeEffect = clock.hasTimeEffect();
         clades = clock.getClades();
     }
 
@@ -55,6 +60,17 @@ public class DesignLogger extends BEASTObject implements Loggable {
         // painting what it was written to paint.
         for (CladeDesign c : clades) {
             out.print("monophyletic." + c.getID() + "\t");
+        }
+        if (timeEffect) {
+            // The covariate range says whether referenceTime sits inside the branch
+            // midpoint ages, and the realised rate range catches a mis-scaled
+            // clock.rate immediately: under a time effect clock.rate is the rate AT
+            // referenceTime, not the mean rate, and a prior written for the latter
+            // puts every realised rate orders of magnitude out.
+            out.print("timeEffect.minCovariate\t");
+            out.print("timeEffect.maxCovariate\t");
+            out.print("rate.min\t");
+            out.print("rate.max\t");
         }
         if (validate) {
             out.print("design.staleEntries\t");
@@ -95,6 +111,26 @@ public class DesignLogger extends BEASTObject implements Loggable {
         out.print(multiple + "\t");
         for (CladeDesign c : clades) {
             out.print((clock.isMonophyletic(c) ? 1 : 0) + "\t");
+        }
+
+        if (timeEffect) {
+            double minCov = Double.POSITIVE_INFINITY, maxCov = Double.NEGATIVE_INFINITY;
+            double minRate = Double.POSITIVE_INFINITY, maxRate = Double.NEGATIVE_INFINITY;
+            for (Node n : clock.getTree().getNodesAsArray()) {
+                if (n.isRoot()) {
+                    continue;
+                }
+                double cov = clock.getTimeCovariate(n);
+                minCov = Math.min(minCov, cov);
+                maxCov = Math.max(maxCov, cov);
+                double r = clock.getRateForBranch(n);
+                minRate = Math.min(minRate, r);
+                maxRate = Math.max(maxRate, r);
+            }
+            out.print(minCov + "\t");
+            out.print(maxCov + "\t");
+            out.print(minRate + "\t");
+            out.print(maxRate + "\t");
         }
 
         if (validate) {

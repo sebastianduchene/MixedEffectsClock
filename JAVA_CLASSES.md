@@ -1,7 +1,7 @@
 # The Java in MixedEffectsClock, and what each class does
 
-Three classes, 434 lines in total, in the package `mixedeffectsclock`. Written
-2026-09-12 and 2026-09-13.
+Three classes in the package `mixedeffectsclock`. Written 2026-09-12 and 2026-09-13;
+the time-dependent rate effect added 2026-12-11.
 
 ## Why the package exists
 
@@ -24,7 +24,7 @@ per-branch random deviation.
 
 ---
 
-## 1. `MixedEffectsClockModel.java` — the clock (272 lines)
+## 1. `MixedEffectsClockModel.java` — the clock (560 lines)
 
 `extends beast.base.evolution.branchratemodel.UCRelaxedClockModel`
 
@@ -46,7 +46,27 @@ sure that answer is never stale.
 | Input | Type | Meaning |
 | --- | --- | --- |
 | `coefficient` | RealParameter | the `beta_k`, on the log scale, one per design column, unbounded so a clade can slow down |
-| `clade` | list of `CladeDesign` | the design matrix, one or more entries per column |
+| `clade` | list of `CladeDesign` | the design matrix, one or more entries per column. Optional when `timeEffect` is on |
+| `timeEffect` | Boolean | add a time-dependent rate decay as the LAST column, covariate `log(t_i / referenceTime)` with `t_i` the branch midpoint age (Lemey et al. 2026) |
+| `referenceTime` | Double | required with `timeEffect`: the age at which `clock.rate` is the branch rate. Uncentred, `clock.rate` would mean the rate at age 1 and every prior written for it would be wrong |
+| `timeFloor` | Double | effective ages below this are treated as equal to it; a pure `log(0)` guard for a zero-length branch at the present, nothing more |
+| `timeThreshold` | RealParameter | optional, estimable: the Lemey et al. TDRmix threshold. With it the covariate is the branch-length average of `max(age, threshold)` instead of the midpoint — BEAST X's `ContinuousBranchValueProvider.ConstrainedMidPoint`. **Not** the same as flooring the midpoint; see README |
+
+The decay column is **not** part of the cached `boolean[][]` design and is not stored or
+restored. Its covariate is a function of the node heights, so it changes on every height
+move; caching it would convert a few arithmetic operations into a per-state matrix copy in
+`store()`. `getTimeCovariate(node)` computes it on demand, and `requiresRecalculation`
+already invalidates on any tree change, height-only moves included.
+
+When `timeThreshold` is present it is **also** checked in `requiresRecalculation`: it
+enters every branch's covariate, so a move on it changes every rate with the tree
+untouched, and nothing else in the dirty chain would notice. Leaving that check out is
+invisible to a unit test that calls `getRateForBranch` directly — it recomputes anyway —
+and inside an MCMC it is silent and fatal: BEAST keeps the stale likelihood and the chain
+converges to something that is not the posterior. `ThresholdTest` has one test aimed
+squarely at it, which had to clean the fixture's parameters by hand to discriminate at
+all, because a freshly built `rates` parameter is born dirty outside a real `State` and
+makes the inherited `requiresRecalculation` return true unconditionally.
 
 The intercept is **not** an input. It is carried by the inherited `clock.rate` as
 `exp(beta_0)`, which is what keeps the existing up-and-down operators meaningful.
@@ -82,23 +102,26 @@ A small holder describing one clade and how it maps onto branches.
 | --- | --- | --- |
 | `taxonset` | required | the taxa whose common ancestor defines the clade |
 | `includeStem` | false | also assign the branch subtending that ancestor |
-| `includeTerminal` | true | assign the terminal (tip) branches inside the clade |
-| `excludeClade` | false | exclude the internal (non-terminal) branches inside the clade |
+| `includeTerminal` | **`!excludeClade`** | assign the terminal (tip) branches inside the clade. Not a constant: unset, it follows `excludeClade`, so `excludeClade="true"` means the stem alone, as it did before this flag existed |
+| `excludeClade` | false | exclude the internal (non-terminal) branches inside the clade. A poor name for what it does; `excludeInternal` would be clearer, but renaming would break existing XMLs |
 | `category` | 0 | which coefficient this clade loads on |
 
 The three branch-selection flags decompose a clade's subtree into three parts
-— stem, internal, terminal — and control each independently:
+— stem, internal, terminal — and control each independently. `includeTerminal` defaults
+to `!excludeClade` rather than to a constant; the two rows below that need it set
+explicitly are marked. Between e61c649 and 2026-12-11 the default was a constant `true`,
+which silently repainted the tip branches of every `excludeClade="true"` clade:
 
 | includeStem | includeTerminal | excludeClade | Result |
 | --- | --- | --- | --- |
 | false | true  | false | internal + terminal (default: all descendants) |
 | true  | true  | false | stem + internal + terminal |
-| true  | false | true  | stem only |
-| false | true  | true  | **terminal only** |
+| true  | *(default)* | true  | stem only |
+| false | true **(explicit)** | true  | **terminal only** |
 | false | false | false | internal only |
-| true  | true  | true  | stem + terminal |
+| true  | true **(explicit)** | true  | stem + terminal |
 | true  | false | false | stem + internal |
-| false | false | true  | rejected (no branches) |
+| false | *(default)* | true  | rejected (no branches) |
 
 **Non-monophyletic groups and the Steiner subtree.** The MRCA of a
 non-monophyletic taxon set subtends more taxa than the set contains.

@@ -1,0 +1,218 @@
+<?xml version="1.0" standalone="yes"?>
+
+<!-- ===================================================================== -->
+<!-- CROSS-CHECK of the BEAST 2 time-dependent rate effect against BEAST X. -->
+<!--                                                                       -->
+<!-- BEAST X has an independent implementation of the same model, written   -->
+<!-- by its authors (Suchard and Lemey): timeEffect="true" on <fixedEffects>-->
+<!-- appends a design column whose covariate is log(branch midpoint age),   -->
+<!-- via ContinuousBranchValueProvider.MidPoint.                            -->
+<!--                                                                       -->
+<!-- THE ONE DIFFERENCE THAT MATTERS: BEAST X's covariate is UNCENTRED,     -->
+<!-- log(t), while the BEAST 2 port uses log(t / referenceTime). The two    -->
+<!-- are the same model with a shifted intercept:                           -->
+<!--                                                                       -->
+<!--   BEAST X : log r = b0      + b_t * log(t)                             -->
+<!--   BEAST 2 : log r = log(cr) + b_t * (log(t) - log(t_ref))              -->
+<!--   so       b0 = log(cr) - b_t * log(t_ref)                             -->
+<!--                                                                       -->
+<!-- With cr = 1.0e-4, t_ref = 1.5 and b_t = -0.621 that is                 -->
+<!--   b0 = ln(1e-4) + 0.621 * ln(1.5) = -8.958546539841011                 -->
+<!--                                                                       -->
+<!-- Everything that could move a branch rate is pinned: the tree is fixed  -->
+<!-- (no tree operators), the raw rates are all 1.0 with no operator, and   -->
+<!-- beta has no operator. branchRates.scale is 1e-8 rather than 0 so the   -->
+<!-- mean-one lognormal collapses to a point mass at 1 without dividing by  -->
+<!-- zero in setupTransform(); the residual multiplier is 1 + 4e-9.         -->
+<!-- The only operator touches popSize, which no rate depends on.           -->
+<!--                                                                       -->
+<!-- Expected rates, the same numbers the BEAST 2 check asserts:            -->
+<!--   midpoint 0.5 -> 1.9783006750178e-4   (t1..t4)                        -->
+<!--   midpoint 1.0 -> 1.2863308098686e-4   (t5, t6)                        -->
+<!--   midpoint 1.5 -> 1.0000000000000e-4   (t1,t2 and t3,t4 stems)         -->
+<!--   midpoint 2.5 -> 7.2816856492688e-5   (the two deep branches)         -->
+<!--                                                                       -->
+<!-- Run:   beast -overwrite -seed 1 tdr_crosscheck_beastx.xml              -->
+<!-- Check: check_crosscheck.py                                             -->
+<!-- ===================================================================== -->
+
+<beast>
+
+	<taxa id="taxa">
+		<taxon id="t1"/>
+		<taxon id="t2"/>
+		<taxon id="t3"/>
+		<taxon id="t4"/>
+		<taxon id="t5"/>
+		<taxon id="t6"/>
+	</taxa>
+
+	<!-- Entirely ambiguous: the likelihood is flat, so nothing pulls on the
+	     rates and the comparison is of the clock model alone. -->
+	<alignment id="alignment" dataType="nucleotide">
+		<sequence><taxon idref="t1"/>NNNNNNNNNN</sequence>
+		<sequence><taxon idref="t2"/>NNNNNNNNNN</sequence>
+		<sequence><taxon idref="t3"/>NNNNNNNNNN</sequence>
+		<sequence><taxon idref="t4"/>NNNNNNNNNN</sequence>
+		<sequence><taxon idref="t5"/>NNNNNNNNNN</sequence>
+		<sequence><taxon idref="t6"/>NNNNNNNNNN</sequence>
+	</alignment>
+
+	<patterns id="patterns" from="1" strip="false">
+		<alignment idref="alignment"/>
+	</patterns>
+
+	<!-- The same ultrametric fixture as the BEAST 2 check: root at height 3. -->
+	<newick id="startingTree" usingDates="false">
+		(((t1:1.0,t2:1.0):1.0,(t3:1.0,t4:1.0):1.0):1.0,(t5:2.0,t6:2.0):1.0);
+	</newick>
+
+	<treeModel id="treeModel">
+		<tree idref="startingTree"/>
+		<rootHeight>
+			<parameter id="treeModel.rootHeight"/>
+		</rootHeight>
+		<nodeHeights internalNodes="true">
+			<parameter id="treeModel.internalNodeHeights"/>
+		</nodeHeights>
+		<nodeHeights internalNodes="true" rootNode="true">
+			<parameter id="treeModel.allInternalNodeHeights"/>
+		</nodeHeights>
+	</treeModel>
+
+	<constantSize id="constant" units="years">
+		<populationSize>
+			<parameter id="constant.popSize" value="1.0" lower="0.0"/>
+		</populationSize>
+	</constantSize>
+
+	<coalescentLikelihood id="coalescent">
+		<model>
+			<constantSize idref="constant"/>
+		</model>
+		<populationTree>
+			<treeModel idref="treeModel"/>
+		</populationTree>
+	</coalescentLikelihood>
+
+	<!-- b0 carries the centring; b_t is the decay exponent. Neither gets an
+	     operator, so both are fixed. -->
+	<compoundParameter id="beta">
+		<parameter id="beta.intercept" value="-8.958546539841011"/>
+		<parameter id="beta.timeEffect" value="-0.621"/>
+	</compoundParameter>
+
+	<arbitraryBranchRates id="branchRates" reciprocal="false" exp="false" centerAtOne="false">
+		<treeModel idref="treeModel"/>
+		<rates>
+			<parameter id="branchRates.rates" dimension="10" value="1.0" lower="0.0"/>
+		</rates>
+		<scale>
+			<parameter id="branchRates.scale" value="1.0E-8" lower="0.0"/>
+		</scale>
+		<location>
+			<!-- timeEffect="true" with no child element gives
+			     ContinuousBranchValueProvider.MidPoint, i.e. log(midpoint age).
+			     No <category>: the decay is the only fixed effect, so
+			     dim(beta) = 1 intercept + 1 time column = 2. -->
+			<fixedEffects id="fixedEffects" includeIntercept="true" timeEffect="true">
+				<treeModel idref="treeModel"/>
+				<compoundParameter idref="beta"/>
+				<!-- childless: THIS selects the log scale (Bletsa). Without it
+				     getEffect returns the raw sum and the rates come out as
+				     b0 + b_t*log(t), not exp of it. -->
+				<signTransform/>
+			</fixedEffects>
+		</location>
+	</arbitraryBranchRates>
+
+	<HKYModel id="hky">
+		<frequencies>
+			<frequencyModel dataType="nucleotide">
+				<frequencies>
+					<parameter id="frequencies" value="0.25 0.25 0.25 0.25"/>
+				</frequencies>
+			</frequencyModel>
+		</frequencies>
+		<kappa>
+			<parameter id="kappa" value="1.0" lower="0.0"/>
+		</kappa>
+	</HKYModel>
+
+	<siteModel id="siteModel">
+		<substitutionModel>
+			<HKYModel idref="hky"/>
+		</substitutionModel>
+	</siteModel>
+
+	<treeDataLikelihood id="treeLikelihood" useAmbiguities="false">
+		<partition>
+			<patterns idref="patterns"/>
+			<siteModel idref="siteModel"/>
+		</partition>
+		<treeModel idref="treeModel"/>
+		<arbitraryBranchRates idref="branchRates"/>
+	</treeDataLikelihood>
+
+	<rateStatistic id="meanRate" name="meanRate" mode="mean" internal="true" external="true">
+		<treeModel idref="treeModel"/>
+		<arbitraryBranchRates idref="branchRates"/>
+	</rateStatistic>
+
+	<!-- The only thing allowed to move; no rate depends on it. -->
+	<operators id="operators" optimizationSchedule="default">
+		<scaleOperator scaleFactor="0.75" weight="1">
+			<parameter idref="constant.popSize"/>
+		</scaleOperator>
+	</operators>
+
+	<mcmc id="mcmc" chainLength="20000" autoOptimize="true">
+		<joint id="joint">
+			<prior id="prior">
+				<oneOnXPrior>
+					<parameter idref="constant.popSize"/>
+				</oneOnXPrior>
+				<coalescentLikelihood idref="coalescent"/>
+			</prior>
+			<likelihood id="likelihood">
+				<treeDataLikelihood idref="treeLikelihood"/>
+			</likelihood>
+		</joint>
+		<operators idref="operators"/>
+
+		<log id="screenLog" logEvery="10000">
+			<column label="Joint" dp="4" width="12">
+				<joint idref="joint"/>
+			</column>
+			<column label="meanRate" sf="6" width="12">
+				<rateStatistic idref="meanRate"/>
+			</column>
+		</log>
+
+		<log id="fileLog" logEvery="1000" fileName="tdr_crosscheck_beastx.log">
+			<joint idref="joint"/>
+			<parameter idref="beta.intercept"/>
+			<parameter idref="beta.timeEffect"/>
+			<parameter idref="branchRates.scale"/>
+			<parameter idref="constant.popSize"/>
+			<rateStatistic idref="meanRate"/>
+		</log>
+
+		<!-- The realised per-branch rates land here as the `rate` annotation. -->
+		<logTree id="treeFileLog" logEvery="1000" nexusFormat="true"
+		         fileName="tdr_crosscheck_beastx.trees" sortTranslationTable="true">
+			<treeModel idref="treeModel"/>
+			<trait name="rate" tag="rate">
+				<arbitraryBranchRates idref="branchRates"/>
+			</trait>
+			<joint idref="joint"/>
+		</logTree>
+	</mcmc>
+
+	<report>
+		<property name="timer">
+			<mcmc idref="mcmc"/>
+		</property>
+	</report>
+
+</beast>

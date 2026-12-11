@@ -43,6 +43,18 @@ replace the starting tree with `../data/sim_re_slowdown_true.nwk`; or delete
 samples, boundaries pinned at 2.5, 5 and 7.5, design 4/19/75 throughout, and clock estimates
 within a percent or two of the runs with a completely different tree prior.
 
+## The time-dependent rate effect
+
+| Analysis | Command | What it tested |
+| --- | --- | --- |
+| `tdr_rate_check_6taxon` | `beast examples/tdr_rate_check_6taxon.xml`, score with `check_tdr_rates.py` | every branch rate equals `clockRate * (t/t_ref)^beta` to 2e-16, with everything that could move a rate pinned |
+| `beastx_crosscheck` | see `beastx_crosscheck/README.md` | the same model in BEAST X, by the authors of the model; agrees to 1.5e-15 on every branch |
+| `tdr_threshold_check_6taxon` | `beast examples/tdr_threshold_check_6taxon.xml`, score with the same checker | the TDRmix threshold: every branch rate equals the analytic value **exactly** (0 ulp on all four logged quantities), with the fixture chosen so all three regimes of `ConstrainedMidPoint` are hit |
+| `beastx_crosscheck --threshold 0.75` | see `beastx_crosscheck/README.md` | the threshold against BEAST X `ConstrainedMidPoint`; agrees to 1.3e-15 on every branch, and BEAST X's startup design matrix reproduces all four effective ages |
+
+Unlike the runs above these are deterministic: no chain length to choose, and the answer
+is right or it is not.
+
 ## Scratch
 
 `rs1`–`rs3`, `rs1chk`, `lv1`–`lv3`, `feast_conv_test` and `sim_re_default` were one-off

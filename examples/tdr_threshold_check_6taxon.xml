@@ -1,0 +1,143 @@
+<!--
+  TDRmix threshold (Lemey et al. 2026): a deterministic end-to-end check through
+  BEAST's parser. The Phase 1 sibling is tdr_rate_check_6taxon.xml; this file differs
+  from it by ONE attribute, timeThreshold="@timeThreshold".
+
+  Everything that could move the branch rates is pinned: the tree is fixed (no tree
+  operators), every random effect is 1.0 and not estimated, clockRate is fixed, the
+  decay coefficient is fixed, and the threshold is fixed. The only operator touches
+  popSize, which no rate depends on. So every logged rate must equal the analytic
+  value exactly, at every state.
+
+      r_i = clockRate * (a_i / referenceTime)^beta_t
+
+  where a_i is NOT the branch midpoint but the branch-length average of
+  max(age, threshold) = BEAST X's ContinuousBranchValueProvider.ConstrainedMidPoint:
+
+      p &lt;= b   gives  b                                  (branch wholly younger than b)
+      c &lt; b &lt; p  gives  (p^2/2 + b^2/2 - b*c) / (p - c)     (branch straddles b)
+      c &gt;= b   gives  (c + p) / 2                         (branch wholly older than b)
+
+  Tree (ultrametric, root at height 3):
+
+      (((t1:1,t2:1):1,(t3:1,t4:1):1):1,(t5:2,t6:2):1)
+
+  The threshold is 0.75, chosen so that this fixture exercises ALL THREE regimes:
+
+      branch          child  parent  regime      a_i        cov log(a/1.5)      rate
+      t1..t4            0      1     straddle   0.78125    -0.6523251860    1.49944e-4
+      t5, t6            0      2     straddle   1.140625   -0.2738887503    1.18541e-4
+      t1,t2 / t3,t4     1      2     older      1.5         0.0             1.00000e-4
+      t1..t4 / t5,t6    2      3     older      2.5         0.5108256238    7.28169e-5
+
+  NOTE how the threshold differs from flooring the midpoint. The t1..t4 branches have
+  midpoint 0.5; flooring at 0.75 would give 0.75, but the correct average is 0.78125.
+  The t5,t6 branches have midpoint 1.0, which is already above the threshold, so a
+  floor would leave them at 1.0 while the correct average is 1.140625. A floor is
+  wrong on BOTH, and wrong in different directions relative to the midpoint. That is
+  what this file exists to pin.
+
+  So DesignLogger must report, unchanged for the whole run:
+
+      timeEffect.minCovariate  -0.65232518603969014
+      timeEffect.maxCovariate   0.51082562376599072
+      rate.min                  7.2816856492687973e-05
+      rate.max                  1.4994433519449705e-04
+
+  Run:  beast -overwrite -seed 1 tdr_threshold_check_6taxon.xml
+  Check: validation/check_tdr_rates.py =threshold tdr_threshold_check_6taxon.log
+-->
+<beast namespace="beast.base.evolution.alignment:beast.base.evolution.tree:beast.base.inference:beast.base.inference.parameter"
+       required="BEAST.base v2.7.7:MixedEffectsClock v0.3.0"
+       version="2.7">
+
+  <data id="alignment" spec="beast.base.evolution.alignment.Alignment" name="alignment" dataType="nucleotide">
+    <sequence spec="beast.base.evolution.alignment.Sequence" taxon="t1" totalcount="4" value="NNNNNNNNNN"/>
+    <sequence spec="beast.base.evolution.alignment.Sequence" taxon="t2" totalcount="4" value="NNNNNNNNNN"/>
+    <sequence spec="beast.base.evolution.alignment.Sequence" taxon="t3" totalcount="4" value="NNNNNNNNNN"/>
+    <sequence spec="beast.base.evolution.alignment.Sequence" taxon="t4" totalcount="4" value="NNNNNNNNNN"/>
+    <sequence spec="beast.base.evolution.alignment.Sequence" taxon="t5" totalcount="4" value="NNNNNNNNNN"/>
+    <sequence spec="beast.base.evolution.alignment.Sequence" taxon="t6" totalcount="4" value="NNNNNNNNNN"/>
+  </data>
+
+  <!-- All fixed, and deliberately OUTSIDE the state: BEAST only allows these as
+       top-level objects, not as children of <run>. -->
+  <parameter id="coefficient" spec="beast.base.inference.parameter.RealParameter"
+             dimension="1" estimate="false">-0.621</parameter>
+  <parameter id="rates" spec="beast.base.inference.parameter.RealParameter"
+             dimension="10" lower="0.0" estimate="false">1.0</parameter>
+  <parameter id="ucldStdev" spec="beast.base.inference.parameter.RealParameter"
+             lower="0.0" estimate="false">0.3</parameter>
+  <parameter id="clockRate" spec="beast.base.inference.parameter.RealParameter"
+             lower="0.0" estimate="false">1.0E-4</parameter>
+  <parameter id="timeThreshold" spec="beast.base.inference.parameter.RealParameter"
+             lower="0.0" estimate="false">0.75</parameter>
+
+  <run id="mcmc" spec="beast.base.inference.MCMC" chainLength="20000">
+
+    <state id="state" spec="beast.base.inference.State">
+      <tree id="Tree" spec="beast.base.evolution.tree.Tree" name="stateNode">
+        <taxonset id="TaxonSet" spec="beast.base.evolution.alignment.TaxonSet">
+          <taxon id="t1" spec="beast.base.evolution.alignment.Taxon"/>
+          <taxon id="t2" spec="beast.base.evolution.alignment.Taxon"/>
+          <taxon id="t3" spec="beast.base.evolution.alignment.Taxon"/>
+          <taxon id="t4" spec="beast.base.evolution.alignment.Taxon"/>
+          <taxon id="t5" spec="beast.base.evolution.alignment.Taxon"/>
+          <taxon id="t6" spec="beast.base.evolution.alignment.Taxon"/>
+        </taxonset>
+      </tree>
+      <parameter id="popSize" spec="beast.base.inference.parameter.RealParameter" lower="0.0" name="stateNode">1.0</parameter>
+    </state>
+
+    <init id="startingTree" spec="beast.base.evolution.tree.TreeParser"
+          initial="@Tree" taxonset="@TaxonSet" IsLabelledNewick="true" adjustTipHeights="false"
+          newick="(((t1:1,t2:1):1,(t3:1,t4:1):1):1,(t5:2,t6:2):1):0.0;"/>
+
+    <distribution id="posterior" spec="beast.base.inference.CompoundDistribution">
+
+      <distribution id="likelihood" spec="beast.base.evolution.likelihood.TreeLikelihood" data="@alignment" tree="@Tree">
+        <siteModel id="siteModel" spec="beast.base.evolution.sitemodel.SiteModel">
+          <substModel id="jc" spec="beast.base.evolution.substitutionmodel.JukesCantor"/>
+        </siteModel>
+
+        <!-- No clade columns at all: the decay is the only fixed effect. -->
+        <branchRateModel id="clock" spec="mixedeffectsclock.MixedEffectsClockModel"
+                         tree="@Tree" rates="@rates" clock.rate="@clockRate"
+                         coefficient="@coefficient"
+                         timeEffect="true" referenceTime="1.5"
+                         timeThreshold="@timeThreshold">
+          <distr id="rateDistr" spec="beast.base.inference.distribution.LogNormalDistributionModel"
+                 S="@ucldStdev" meanInRealSpace="true">
+            <parameter spec="beast.base.inference.parameter.RealParameter" estimate="false" name="M">1.0</parameter>
+          </distr>
+        </branchRateModel>
+      </distribution>
+
+      <distribution id="coalescent" spec="beast.base.evolution.tree.coalescent.Coalescent">
+        <treeIntervals spec="beast.base.evolution.tree.TreeIntervals" tree="@Tree"/>
+        <populationModel spec="beast.base.evolution.tree.coalescent.ConstantPopulation" popSize="@popSize"/>
+      </distribution>
+
+      <distribution id="popSizePrior" spec="beast.base.inference.distribution.Prior" x="@popSize">
+        <distr spec="beast.base.inference.distribution.LogNormalDistributionModel" meanInRealSpace="true">
+          <parameter spec="beast.base.inference.parameter.RealParameter" estimate="false" name="M">1.0</parameter>
+          <parameter spec="beast.base.inference.parameter.RealParameter" estimate="false" name="S">1.0</parameter>
+        </distr>
+      </distribution>
+    </distribution>
+
+    <!-- The only thing allowed to move, and nothing in the clock depends on it. -->
+    <operator id="popSizeScaler" spec="beast.base.evolution.operator.kernel.BactrianScaleOperator"
+              parameter="@popSize" scaleFactor="0.5" weight="1.0"/>
+
+    <logger id="tracelog" spec="beast.base.inference.Logger" fileName="$(filebase).log" logEvery="1000">
+      <log idref="posterior"/>
+      <log idref="popSize"/>
+      <log id="designLog" spec="mixedeffectsclock.DesignLogger" clock="@clock" validate="true"/>
+    </logger>
+
+    <logger id="screenlog" spec="beast.base.inference.Logger" logEvery="10000">
+      <log idref="posterior"/>
+    </logger>
+  </run>
+</beast>

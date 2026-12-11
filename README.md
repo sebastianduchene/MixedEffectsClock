@@ -71,6 +71,92 @@ The coefficients are unbounded, so a clade can be slower than background as well
 There is no separate intercept parameter: `clock.rate` carries it, which is what keeps the
 standard up-and-down operators meaningful.
 
+## Time-dependent rates
+
+Lemey et al. (2026) add time-dependence to exactly this equation, as one more fixed effect
+whose covariate is the **time at the midpoint of the branch** rather than a 0/1 clade
+indicator. Set `timeEffect="true"` and the model gains a final column:
+
+    log r_i  =  beta_0  +  sum_k X_ik beta_k  +  beta_t * log(t_i / t_ref)  +  eps_i
+
+which in real space is a power law on branch midpoint age:
+
+    r_i  =  clock.rate * (t_i / t_ref)^beta_t * exp(eps_i)
+
+`beta_t` is a decay exponent and is normally **negative**: older branches are slower. The
+time column is always the **last** entry of `coefficient`, so a model with two clades plus
+a time effect needs `dimension="3"`. Clades are optional here: with none, the decay is the
+only fixed effect.
+
+| Input | Meaning |
+| --- | --- |
+| `timeEffect` | switch the decay column on. Default false |
+| `referenceTime` | **required** when `timeEffect` is on: the age at which `clock.rate` is the branch rate |
+| `timeFloor` | a pure `log(0)` guard: effective ages below this are treated as equal to it. Default 0, meaning no floor |
+| `timeThreshold` | the **TDRmix threshold**: no decay applies below this age. Optional, estimable. See below |
+
+**`referenceTime` is required, and this is the trap it exists to stop.** Without centring,
+the covariate is `log(t_i)` and `clock.rate` silently becomes the rate at age **1**. On a
+tree tens of thousands of years deep that is two or three orders of magnitude away from any
+realised branch rate, so every prior written for `clock.rate` under a clade-only design
+becomes wrong, quietly, while the run still produces plausible-looking numbers. Centring
+also decorrelates `beta_0` from `beta_t`, which the sampler needs. Pick a value in the
+middle of the branch midpoint ages; `DesignLogger` reports the realised covariate range so
+you can check that it is.
+
+### The TDRmix threshold
+
+`timeThreshold` adds Lemey et al.'s threshold extension: the decay applies only to the
+parts of a branch **older** than an estimable age, so that a power law calibrated on deep
+divergences is not extrapolated down to the present. With it the covariate is no longer
+the branch midpoint but the **branch-length average of `max(age, threshold)`**:
+
+| branch, child height `c` to parent height `p` | effective age |
+| --- | --- |
+| `p <= b` — wholly younger than the threshold | `b` |
+| `c < b < p` — straddles it | `(p²/2 + b²/2 - bc) / (p - c)` |
+| `c >= b` — wholly older | `(c + p) / 2`, the plain midpoint |
+
+This is BEAST X's `ContinuousBranchValueProvider.ConstrainedMidPoint`, and the middle row
+is the exact integral, not an approximation.
+
+**It is not the same as flooring the midpoint at `b`, and the difference is not small.**
+On the six-taxon validation fixture with `b = 0.75`: a branch running 0 → 1 has midpoint
+0.5, which a floor would raise to 0.75, while the correct average is 0.78125; a branch
+running 0 → 2 has midpoint 1.0, which a floor would leave alone, while the correct average
+is 1.140625. A floor is wrong on both, in different directions. It also puts a kink in the
+covariate as a function of the node heights, where the exact average is smooth — which
+matters once the threshold is being sampled. `timeFloor` and `timeThreshold` are therefore
+different inputs doing different jobs; `timeFloor` is only there to stop `log(0)`.
+
+The threshold is checked the same way as the decay itself: exactly against hand arithmetic
+end to end (`examples/tdr_threshold_check_6taxon.xml`), against brute-force quadrature of
+the defining integral, and **live against BEAST X**, which agrees to 1.3e-15 on every
+branch (`validation/beastx_crosscheck/check_crosscheck.py --threshold 0.75`).
+
+**Expect the threshold to be prior-driven.** Lemey et al. report that *"initial inference
+attempts using vague prior specifications indicated challenges to obtain an informed
+estimate for the threshold parameter"* — on 414 genomes including 137 ancient ones — and
+fall back on `Normal(187.5, 60)` yr from Ghafari et al. (2021). On a modern-only alignment
+it is a sensitivity analysis, not an estimate.
+
+**Phase 1 only: validate your analysis with `beta_t` FIXED.** With `estimate="false"` on
+the time entry this is an imposed-decay sensitivity analysis, which is what it was built
+for. The rate arithmetic is checked to machine precision end to end
+(`examples/tdr_rate_check_6taxon.xml`, `validation/check_tdr_rates.py`), and
+independently against **BEAST X's own implementation of the same model by its authors**,
+which agrees to 1.5e-15 on every branch (`validation/beastx_crosscheck/`). The threshold obeys the same caveat.
+**Estimating `beta_t` is not yet validated here.** It is correlated with `clock.rate`, with the
+dispersion, and with the tree height, and Lemey et al. needed joint Hamiltonian Monte Carlo
+over branch rates and node heights to sample it at all. BEAST 2 has no equivalent; ORC's
+constant-distance operators are the nearest thing and whether they suffice is an open
+question. See [Status](#status).
+
+The decay column is deliberately **not** cached. Its covariate changes on every node-height
+move, so caching it would turn a few arithmetic operations into a per-state matrix copy in
+`store()`. The clade columns are still cached, and `requiresRecalculation` already
+invalidates on any tree change, height-only moves included.
+
 ## The Java that was written
 
 437 lines in three classes, in the package `mixedeffectsclock`. Everything else in this
@@ -392,7 +478,7 @@ the shortest correct example here, and the quickest check that an installation w
 
 ## Status
 
-Validated at the XML level against known truth, and covered by 33 unit tests; see
+Validated at the XML level against known truth, and covered by 48 unit tests; see
 [Tests](#tests). The end-to-end checks came first and found every failure that actually
 occurred here, all of them wiring or caching problems that a unit test on a six-taxon tree
 would not have caught. The unit tests were added afterwards as regression protection.
@@ -409,6 +495,12 @@ would not have caught. The unit tests were added afterwards as regression protec
 | Compatibility with the targetedbeast tree moves | about 2x the mixing per state, same coverage |
 | The full stack: clock, targeted moves, ORC and Mascot together | runs; no stale cache at any of 2138 samples |
 | Clock estimates across three different tree priors | agree to within a percent or two |
+| Time-dependent rates with a FIXED exponent, end to end through BEAST | reproduces `clockRate * (t/t_ref)^beta` to 2e-16 |
+| Time-dependent rates against **BEAST X**, the authors' own implementation | agree to 1.5e-15 on every branch; see `validation/beastx_crosscheck/` |
+| TDRmix threshold, end to end through BEAST | reproduces the branch-average of `max(age, b)` exactly (0 ulp on all four logged quantities) |
+| TDRmix threshold against **BEAST X** `ConstrainedMidPoint` | agree to 1.3e-15 on every branch; all three regimes exercised |
+| TDRmix threshold against brute-force quadrature of the defining integral | agrees to 1e-9 |
+| Time-dependent rates with an ESTIMATED exponent | **in progress**; see below |
 
 **One known behaviour, and it is not a defect.** On a simulation with a genuine random
 effect, estimating the tree and the rate together gave a background rate 21% high, a tree
@@ -418,9 +510,64 @@ recovers the tree and dispersion. So neither half is wrong: this is joint identi
 rate against time, a general property of relaxed clocks. It is one replicate, and a
 ten-replicate coverage study is the outstanding piece of work.
 
+**The time-dependent rate effect: the arithmetic is Phase 1, the sampling is Phase 2.**
+The rate arithmetic — decay and threshold alike — is exact and covered by 27 unit tests
+plus two deterministic end-to-end XML checks and two live cross-checks against BEAST X.
+That is enough for an analysis that *imposes* a decay exponent, which is what the Phase 1
+sensitivity grid does.
+
+Estimating `beta_t` still needs: a simulation under a known exponent, a recovery study,
+and an honest assessment of whether ORC's operators can sample it without the joint HMC
+over rates and heights that Lemey et al. relied on. The known rate-against-time
+identifiability above is the reason to expect trouble — `beta_t` is a third term competing
+for the same information — and the threshold is a fourth. A pilot on real data is running
+at the time of writing; what to watch is the ESS on the coefficient, not its posterior.
+
+**The suite had been red since 2026-10-03 and nobody noticed; fixed 2026-12-11.**
+`DesignMatrixTest` had 5 failures, `RateAndCacheTest` 1 and `test_generators.py` 1, on a
+clean checkout of 6c83614. None was a code defect: three commits changed behaviour and
+left the tests behind.
+
+| Commit | What it changed | Tests left stale |
+| --- | --- | --- |
+| `e61c649` | `includeTerminal` added; `excludeClade` now drops **internal** branches only | 5 |
+| `b893beb` | non-monophyletic clades paint the **Steiner subtree**, not the whole subtree | 1 |
+| `8772648` | the template's `@coefficient` operator became AVMN, which names the parameter through `<transformations>` rather than `parameter=` | 1 |
+
+The tests now pin the current semantics, and two gaps found while repairing them have
+been closed (see the mutation table). The reason this went unnoticed is worth fixing
+too: `ant test` resolves `mixedeffectsclock.*` from the **installed package**, not from
+`build/classes`, so a suite run without `ant install` first tests the previous jar.
+
+**`excludeClade="true"` silently changed meaning in e61c649; fixed 2026-12-11.** That
+commit claimed "includeTerminal defaults to true, so all existing XMLs behave
+identically". It was true for every combination except `excludeClade="true"` - the one
+the commit was about - which before it marked the stem alone and afterwards also marked
+the tip branches.
+
+This was not cosmetic. 24 files in this repo use `excludeClade="true"`, including the two
+simulations the validation record rests on. In `sim_re_slowdown`, `cladeFastStem` exists
+to paint exactly one branch, the stem of a six-tip sister group; after e61c649 it painted
+seven, giving six previously-background branches a two-fold rate they should not have had:
+
+| `sim_re_slowdown`, first logged state | `nPainted.X1` | background |
+| --- | --- | --- |
+| recorded log, 2026-09-13 (before) | 4 | 75 |
+| after e61c649 | 10 | 69 |
+| after the fix | 4 | 75 |
+
+**The fix.** `includeTerminal` now defaults to **`!excludeClade`** instead of a constant
+`true`. A plain clade paints its tips exactly as always; `excludeClade="true"` paints the
+stem alone, as it did before the flag existed; and the combination e61c649 was written
+for stays reachable by setting `includeTerminal="true"` explicitly, which is honest about
+it being new behaviour. A clade that selects no branch at all is rejected, as before.
+
 ## Tests
 
-    ant test                      # 15 JUnit tests over the Java
+    ant install                   # FIRST: the test JVM loads the INSTALLED jar
+    ant test                      # 48 JUnit tests over the Java
+    ant test -Dtest.class=mixedeffectsclock.TimeEffectTest    # one class
+    ant test -Dhalt.on.failure=false                          # do not stop at the first red class
     python3 test/test_generators.py   # 18 tests over the generators and the shipped template
 
 Both suites were **mutation tested**: the code was deliberately broken and the tests were
@@ -432,6 +579,23 @@ been shown to go red.
 | --- | --- |
 | tree-dirty check removed from `requiresRecalculation` | 1 Java failure |
 | clade factor dropped from `getRateForBranch` | 3 Java failures |
+| `excludeClade` ignored, internals always painted | 1 Java failure (**survived** before the gap was closed) |
+| Steiner restriction removed, always descend | 1 Java failure (**survived** before the gap was closed) |
+| `includeTerminal` default reverted to a constant `true`, i.e. the e61c649 bug | 5 Java failures |
+| `includeTerminal` default set to a constant `false` | 11 Java failures |
+| an explicit `includeTerminal` ignored | 1 Java failure |
+| `includeTerminal` inverted | 14 Java failures |
+| `includeStem` ignored | 6 Java failures |
+| sign of the time covariate flipped | 6 Java failures |
+| `referenceTime` centring dropped from the covariate | 4 Java failures |
+| threshold straddle case replaced by the floored midpoint | 2 Java failures |
+| threshold "wholly younger" case dropped | 6 Java failures |
+| `b*child` written as `b*parent` in the straddle integral | 4 Java failures |
+| `timeThreshold` ignored, always the midpoint | 5 Java failures |
+| threshold lower-bound clamp removed | 1 Java failure |
+| threshold left out of `requiresRecalculation` | 1 Java failure (**survived** before the gap was closed) |
+| time term dropped from `getRateForBranch` | 4 Java failures |
+| parent height used in place of the branch midpoint | 6 Java failures |
 | skyline grid and parameter dimension drift apart | 2 generator failures |
 | calendar grid keeps the `tree` attribute | 1 generator failure |
 | the branch-rate prior removed from the template | 1 generator failure |
@@ -469,3 +633,15 @@ has actually happened here, and every one of them is silent.
 50-taxon tree in `data/`, which is realistic size rather than a toy. Nothing needing an MCMC:
 the operators are ORC's and BEAST's, and the end-to-end checks in `validation/` cover them
 better than a unit test could.
+
+## Open questions
+
+**`excludeClade` is a poor name for what the flag now does**, which is to drop the
+*internal* branches. `excludeInternal` would say it. Renaming would break every XML that
+uses it, so it has been left alone and documented instead.
+
+**Estimating the time-dependent decay exponent is not validated.** See
+[Time-dependent rates](#time-dependent-rates) and [Status](#status).
+
+**The ten-replicate coverage study** is still the outstanding piece of work, and now
+spans three parameters rather than two.

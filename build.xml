@@ -1,8 +1,15 @@
 <project name="MixedEffectsClock" default="build" basedir=".">
 
   <property name="pkgname"  value="MixedEffectsClock"/>
-  <property name="version"  value="0.1.1"/>
+  <!-- The version is read from version.xml, which is the file BEAST itself reads at
+       startup and the one an XML's required="MixedEffectsClock vX.Y.Z" is matched
+       against. It used to be duplicated here as a literal and the two drifted: the
+       build shipped a zip named v0.1.1 containing a version.xml saying 0.2.0. Keep it
+       in one place. -->
+  <xmlproperty file="version.xml" collapseAttributes="true"/>
+  <property name="version"  value="${package.version}"/>
   <property name="src"      location="src"/>
+  <property name="halt.on.failure" value="true"/>
   <property name="build"    location="build"/>
   <property name="dist"     location="build/dist"/>
   <property name="beast.user" location="${user.home}/.beast/2.7"/>
@@ -85,13 +92,16 @@ Point the build at a JDK explicitly:
   </target>
 
   <target name="test" depends="compile-tests" description="run the unit tests">
-    <junit printsummary="yes" haltonfailure="yes" fork="true"
+    <junit printsummary="yes" haltonfailure="${halt.on.failure}" fork="true"
            jvm="${javac.home}/bin/java" showoutput="false">
       <classpath refid="test.classpath"/>
       <formatter type="plain" usefile="false"/>
-      <batchtest>
+      <!-- ant test                                  runs every *Test class
+           ant test -Dtest.class=pkg.SomeTest        runs just that one -->
+      <batchtest unless="test.class">
         <fileset dir="test" includes="**/*Test.java"/>
       </batchtest>
+      <test name="${test.class}" if="test.class"/>
     </junit>
   </target>
 
